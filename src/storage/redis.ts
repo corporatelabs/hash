@@ -1,6 +1,7 @@
 import { MiniRedis } from "./redis-client.js";
 import { TOMBSTONE_MS, type GoneReason, type KdfParams } from "../shared/protocol.js";
 import {
+  acceptStoredKdf,
   sameSnippet,
   StorageUnavailable,
   type OpenResult,
@@ -133,6 +134,7 @@ function parseRecord(raw: string): SnippetRecord | null {
       return null;
     }
     const params: KdfParams = { name: "argon2id", version: 1, m: kdf.m, t: kdf.t, p: kdf.p, hashLen: kdf.hashLen };
+    if (!acceptStoredKdf(params)) return null;
     return {
       id: value.id,
       ciphertext: value.ciphertext,
@@ -247,7 +249,12 @@ export class RedisBackend {
       if (kind === "gone") return { status: "gone", reason: asGone(result[1]) };
       if (kind === "ok" && typeof result[1] === "string") {
         const record = parseRecord(result[1]);
-        if (!record) return { status: "gone", reason: "missing" };
+        if (!record) {
+          // OPEN_LUA may already have written a burned tombstone. Drop it
+          // so a corrupt record stays indistinguishable from a missing one.
+          await this.redis.command("DEL", this.tombKey(id));
+          return { status: "gone", reason: "missing" };
+        }
         return { status: "ok", record, burned: record.burnAfterRead };
       }
       return { status: "gone", reason: "missing" };

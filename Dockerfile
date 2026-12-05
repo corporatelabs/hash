@@ -20,7 +20,10 @@ ENV NODE_ENV=production \
     DATABASE_PATH=/data/hash.sqlite \
     STATIC_ROOT=/app/dist/client \
     HOME=/tmp
-RUN groupadd --system --gid 65532 hash \
+RUN apt-get update \
+  && apt-get upgrade -y --no-install-recommends \
+  && rm -rf /var/lib/apt/lists/* \
+  && groupadd --system --gid 65532 hash \
   && useradd --system --uid 65532 --gid 65532 --home-dir /tmp --shell /usr/sbin/nologin hash \
   && mkdir -p /data \
   && chown -R hash:hash /data /app
