@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { TOMBSTONE_MS, type GoneReason, type KdfParams } from "../shared/protocol.js";
 import {
+  acceptStoredKdf,
   sameSnippet,
   type OpenResult,
   type RateDecision,
@@ -190,11 +191,21 @@ export class SqliteBackend {
             }
             const burned = asActive(burn.get(id) as Record<string, unknown> | undefined);
             if (burned) {
+              const record = rowToRecord(burned);
+              if (!acceptStoredKdf(record.kdf)) {
+                return { status: "gone", reason: "missing" };
+              }
               tombstone.run(id, "burned", now + TOMBSTONE_MS);
-              return { status: "ok", burned: true, record: rowToRecord(burned) };
+              return { status: "ok", burned: true, record };
             }
             const live = asActive(read.get(id) as Record<string, unknown> | undefined);
-            if (live) return { status: "ok", burned: false, record: rowToRecord(live) };
+            if (live) {
+              const record = rowToRecord(live);
+              if (!acceptStoredKdf(record.kdf)) {
+                return { status: "gone", reason: "missing" };
+              }
+              return { status: "ok", burned: false, record };
+            }
             const tomb = asTomb(readTomb.get(id) as Record<string, unknown> | undefined);
             if (!tomb || tomb.until_ms <= now) {
               if (tomb) deleteTomb.run(id);

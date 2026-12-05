@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { TOMBSTONE_MS, type GoneReason, type KdfParams } from "../../shared/protocol.js";
-import { sameSnippet, type OpenResult, type SnippetRecord } from "../../core/store.js";
+import { acceptStoredKdf, sameSnippet, type OpenResult, type SnippetRecord } from "../../core/store.js";
 
 interface ActiveRow {
   [key: string]: SqlStorageValue;
@@ -123,11 +123,21 @@ export class SnippetObject extends DurableObject<Env> {
         .exec<ActiveRow>("DELETE FROM snippets WHERE burn_after_read = 1 RETURNING *")
         .toArray()[0];
       if (burned) {
+        const record = recordFrom(burned);
+        if (!acceptStoredKdf(record.kdf)) {
+          return { status: "gone", reason: "missing" };
+        }
         this.writeTomb(burned.id, "burned", now + TOMBSTONE_MS);
-        return { status: "ok", burned: true, record: recordFrom(burned) };
+        return { status: "ok", burned: true, record };
       }
       const live = this.ctx.storage.sql.exec<ActiveRow>("SELECT * FROM snippets").toArray()[0];
-      if (live) return { status: "ok", burned: false, record: recordFrom(live) };
+      if (live) {
+        const record = recordFrom(live);
+        if (!acceptStoredKdf(record.kdf)) {
+          return { status: "gone", reason: "missing" };
+        }
+        return { status: "ok", burned: false, record };
+      }
       const tomb = this.ctx.storage.sql.exec<TombRow>("SELECT id, reason, until_ms FROM tombstones").toArray()[0];
       if (!tomb || tomb.until_ms <= now) {
         if (tomb) this.ctx.storage.sql.exec("DELETE FROM tombstones WHERE id = ?", tomb.id);

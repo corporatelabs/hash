@@ -1,9 +1,10 @@
 import { mkdirSync, mkdtempSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import esbuild from "esbuild";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SqliteBackend } from "../../src/storage/sqlite.js";
 import { sampleRecord } from "../helpers/record.js";
 import type { OpenResult } from "../../src/core/store.js";
@@ -41,6 +42,20 @@ async function race(dbPath: string, id: string, now: number, count: number): Pro
   );
   return Promise.all(runs);
 }
+
+
+function tamperSqlite(dbPath: string, id: string, column: string, value: number): void {
+  const raw = new DatabaseSync(dbPath);
+  raw.prepare(`UPDATE snippets SET ${column} = ? WHERE id = ?`).run(value, id);
+  raw.close();
+}
+
+const sqliteTampers = [
+  { column: "kdf_m", field: "m", value: 8 },
+  { column: "kdf_t", field: "t", value: 1 },
+  { column: "kdf_p", field: "p", value: 4 },
+  { column: "kdf_hash_len", field: "hashLen", value: 16 },
+];
 
 describe("sqlite", () => {
   it("burns a one-time snippet exactly once under concurrent readers", async () => {
@@ -86,5 +101,50 @@ describe("sqlite", () => {
     expect(first.allowed).toBe(true);
     expect(second.allowed).toBe(true);
     expect(third.allowed).toBe(false);
+  });
+
+  it("treats a stored record with tampered KDF params as missing", async () => {
+    const now = Date.now();
+    for (const { column, field, value } of sqliteTampers) {
+      const dir = mkdtempSync(path.join(tmpdir(), "hash-kdf-"));
+      const dbPath = path.join(dir, "hash.sqlite");
+      const db = SqliteBackend.open(dbPath);
+      const record = sampleRecord(now);
+      expect(await db.snippets.create(record)).toBe("created");
+      db.close();
+      tamperSqlite(dbPath, record.id, column, value);
+      const check = SqliteBackend.open(dbPath);
+      const logs: string[] = [];
+      const spy = vi.spyOn(console, "log").mockImplementation((message: unknown) => {
+        logs.push(String(message));
+      });
+      const opened = await check.snippets.open(record.id, now);
+      spy.mockRestore();
+      expect(opened).toEqual({ status: "gone", reason: "missing" });
+      expect(check.ciphertextStored(record.id)).toBe(true);
+      expect(logs.some((line) => line.includes(record.ciphertext) || line.includes(record.id) || line.includes(record.salt))).toBe(
+        false,
+      );
+      expect(logs.some((line) => line.includes('"event":"snippet.corrupt_kdf"') && line.includes(`"${field}":${value}`))).toBe(
+        true,
+      );
+      check.close();
+    }
+  });
+
+  it("does not expose a burned tombstone for a one-time snippet with a tampered KDF", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "hash-kdf-burn-"));
+    const dbPath = path.join(dir, "hash.sqlite");
+    const db = SqliteBackend.open(dbPath);
+    const now = Date.now();
+    const record = sampleRecord(now, { burnAfterRead: true });
+    expect(await db.snippets.create(record)).toBe("created");
+    db.close();
+    tamperSqlite(dbPath, record.id, "kdf_m", 8);
+    const check = SqliteBackend.open(dbPath);
+    expect(await check.snippets.open(record.id, now)).toEqual({ status: "gone", reason: "missing" });
+    expect(await check.snippets.open(record.id, now)).toEqual({ status: "gone", reason: "missing" });
+    expect(check.ciphertextStored(record.id)).toBe(false);
+    check.close();
   });
 });
