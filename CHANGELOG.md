@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.2](https://github.com/corporatelabs/hash/compare/hash-v1.0.1...hash-v1.0.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* apply Debian security updates in the runtime image ([6a90cd0](https://github.com/corporatelabs/hash/commit/6a90cd03ff933ce1f4f5190188ad897d9df44590))
+* reject non-v1 KDF parameters on every store read ([5dc4d5c](https://github.com/corporatelabs/hash/commit/5dc4d5c909492296295a6b38fb0731d90b519194))
+* reject non-v1 KDF parameters on every store read ([24d0ee3](https://github.com/corporatelabs/hash/commit/24d0ee3fa7440aceaf355857e1f9666763468514))
+
 ## [1.0.1](https://github.com/corporatelabs/hash/compare/hash-v1.0.0...hash-v1.0.1) (2026-11-21)
 
 
