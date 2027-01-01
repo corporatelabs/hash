@@ -22,10 +22,12 @@ Verify the signature:
 
 ```bash
 cosign verify \
-  --certificate-identity-regexp '^https://github.com/corporatelabs/hash/\.github/workflows/publish\.yml@refs/tags/v.+' \
+  --certificate-identity-regexp '^https://github.com/corporatelabs/hash/\.github/workflows/publish\.yml@refs/(heads/main|tags/v.+)$' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
   ghcr.io/corporatelabs/hash:latest
 ```
+
+A release-please release calls the publish workflow from `main`, so new signatures use `@refs/heads/main`. The `v1.0.0` and `v1.0.2` images were published by dispatching that workflow on the matching tag, and those signatures stay `@refs/tags/v1.0.0` and `@refs/tags/v1.0.2`.
 
 `docker compose up --build` builds this tree. It does not pull GHCR.
 
@@ -52,10 +54,10 @@ What a merge does, and what it does not do:
 
 - Merging a pull request does not push an image while `PUBLISH_ENABLED` is unset. Both release-please and publish skip.
 - Setting the variable does not run a workflow by itself.
-- `.release-please-manifest.json` already records `1.0.0`. release-please treats that version as released. It does not open a `v1.0.0` release for the current tree. The next `feat` commit becomes `1.1.0`. The next `fix` becomes `1.0.1`. `docs` and `ci` commits do not open a release.
-- The next push to `main` after the variable is `true`, or a manual run of Release Please, opens a release pull request when there is a releasable commit. Merging that pull request creates the tag and the GitHub Release. The Publish images workflow then runs, because it listens for a published release, and pushes `ghcr.io/corporatelabs/hash:<version>`, `:<major>.<minor>`, and `:latest`.
-- To publish the current `main` as `1.0.0` without waiting for a later feature: after `PUBLISH_ENABLED` is `true`, publish the GitHub Release `v1.0.0` on `main` yourself. That is the event that pushes the image. To have release-please open the `1.0.0` pull request instead, set the manifest to `0.0.0` before that run.
-- A manual run of Publish images on `main` pushes `:latest` only. Version tags come from a release tag such as `v1.0.0`.
+- `.release-please-manifest.json` records `1.0.2`. release-please treats that version as released. Tags are `vX.Y.Z` (`include-component-in-tag` is false). The next `feat` commit becomes `1.1.0`. The next `fix` becomes `1.0.3`. `docs` and `ci` commits do not open a release.
+- The next push to `main` after the variable is `true`, or a manual run of Release Please, opens a release pull request when there is a releasable commit. Merging that pull request creates the `vX.Y.Z` tag and the GitHub Release. The Release Please workflow then calls Publish images directly, because a release created with `GITHUB_TOKEN` does not start another workflow. Publish checks out that tag and pushes `ghcr.io/corporatelabs/hash:<version>`, `:<major>.<minor>`, and `:latest`.
+- A GitHub Release published by a person still starts Publish images on its own. A release created by release-please does not need that event.
+- A manual run of Publish images on `main` pushes `:latest` only. Version tags come from a release tag such as `v1.0.2`, or from the tag release-please just created.
 
 ## Optional: Worker (Cloudflare)
 
