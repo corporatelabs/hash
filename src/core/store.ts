@@ -1,4 +1,4 @@
-import type { GoneReason, KdfParams } from "../shared/protocol.js";
+import { isKdfV1, type GoneReason, type KdfParams } from "../shared/protocol.js";
 
 /** What the server stores. Never a password, fragment, or plaintext. */
 export interface SnippetRecord {
@@ -39,6 +39,26 @@ export class StorageUnavailable extends Error {
     super("storage_unavailable");
     this.name = "StorageUnavailable";
   }
+}
+
+/**
+ * Exact KDF v1 only. A stored mismatch is corrupt: do not serve the
+ * record. The log carries parameter values, never ciphertext or ids.
+ */
+export function acceptStoredKdf(kdf: KdfParams): boolean {
+  if (isKdfV1(kdf)) return true;
+  console.log(
+    JSON.stringify({
+      event: "snippet.corrupt_kdf",
+      name: kdf.name,
+      version: kdf.version,
+      m: kdf.m,
+      t: kdf.t,
+      p: kdf.p,
+      hashLen: kdf.hashLen,
+    }),
+  );
+  return false;
 }
 
 export function sameSnippet(left: SnippetRecord, right: SnippetRecord): boolean {
