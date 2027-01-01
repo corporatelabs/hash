@@ -38,7 +38,7 @@ The way to run hash is a container you operate. The hosted deployment is an opti
 - Encryption is AES-256-GCM, 96-bit nonce, 128-bit tag, WebCrypto only.
 - Additional authenticated data binds version, id, salt, expiry, burn flag, and KDF parameters. A swapped or edited record does not decrypt.
 - The client refuses KDF parameters other than v1, and the library refuses memory or iteration counts above v1, so a malicious response cannot ask the browser for a multi-gigabyte Argon2 run.
-- The server accepts only the v1 parameter set, so a modified client cannot store a snippet under a weak KDF.
+- The server accepts only the v1 parameter set on write, and refuses to serve a stored record whose KDF parameters are not exactly v1, so a modified client cannot store a snippet under a weak KDF and a tampered store cannot hand one to a client.
 
 Anyone who has the ciphertext, the salt, and the fragment can still guess the password offline. The fragment is what stops the server, or a database thief who does not have the link, from doing that alone. Anyone who has the link but not the password learns nothing. Both are required.
 
