@@ -4,6 +4,21 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to publish, for example v1.0.3
+        required: true
+        type: string
+      version:
+        description: Semver version without a leading v, for example 1.0.3
+        required: true
+        type: string
+      tag_latest:
+        description: Whether to move the latest image tag
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -19,7 +34,64 @@ jobs:
       attestations: write
       artifact-metadata: write
     steps:
+      - name: Resolve publish ref and image tags
+        id: resolve
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_TAG_LATEST: ${{ inputs.tag_latest }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+
+          checkout_ref="${GITHUB_REF}"
+          semver_value=""
+          latest=false
+
+          if [ -n "${INPUT_TAG}" ]; then
+            checkout_ref="${INPUT_TAG}"
+            semver_value="${INPUT_TAG}"
+            if [ "${INPUT_TAG_LATEST}" = "true" ]; then
+              latest=true
+            fi
+          elif [ "${GITHUB_EVENT_NAME}" = "release" ]; then
+            semver_value="${RELEASE_TAG:-$GITHUB_REF_NAME}"
+            if [ "${RELEASE_PRERELEASE}" != "true" ]; then
+              latest=true
+            fi
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            semver_value="${GITHUB_REF_NAME}"
+            case "${semver_value}" in
+              *-*) latest=false ;;
+              *) latest=true ;;
+            esac
+          elif [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "${GITHUB_REF_NAME}" = "${DEFAULT_BRANCH}" ]; then
+            latest=true
+          fi
+
+          if [ -n "${INPUT_VERSION}" ] && [ -z "${semver_value}" ]; then
+            semver_value="v${INPUT_VERSION}"
+          fi
+
+          {
+            echo "checkout_ref=${checkout_ref}"
+            echo "semver_value=${semver_value}"
+            echo "latest=${latest}"
+          } >> "${GITHUB_OUTPUT}"
+
+          echo "Checking out ${checkout_ref}"
+          if [ -n "${semver_value}" ]; then
+            echo "Semver image tags from ${semver_value}"
+          else
+            echo "No semver image tags for this ref"
+          fi
+          echo "latest=${latest}"
+
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.resolve.outputs.checkout_ref }}
 
       - name: Decide registries
         id: registries
@@ -42,10 +114,12 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository }}
+          flavor: |
+            latest=false
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch) || (github.event_name == 'release' && github.event.release.prerelease == false) }}
+            type=semver,pattern={{version}},enable=${{ steps.resolve.outputs.semver_value != '' }},value=${{ steps.resolve.outputs.semver_value }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ steps.resolve.outputs.semver_value != '' }},value=${{ steps.resolve.outputs.semver_value }}
+            type=raw,value=latest,enable=${{ steps.resolve.outputs.latest == 'true' }}
 
       - uses: docker/login-action@v4
         with:
@@ -75,10 +149,12 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: docker.io/corporatelabs/hash
+          flavor: |
+            latest=false
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch) || (github.event_name == 'release' && github.event.release.prerelease == false) }}
+            type=semver,pattern={{version}},enable=${{ steps.resolve.outputs.semver_value != '' }},value=${{ steps.resolve.outputs.semver_value }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ steps.resolve.outputs.semver_value != '' }},value=${{ steps.resolve.outputs.semver_value }}
+            type=raw,value=latest,enable=${{ steps.resolve.outputs.latest == 'true' }}
 
       - name: Copy the image to Docker Hub
         if: steps.registries.outputs.dockerhub == 'true'

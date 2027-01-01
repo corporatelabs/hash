@@ -25,16 +25,16 @@ docker run --rm -p 8080:8080 \
 
 Open <http://127.0.0.1:8080>. The link you send uses the origin in the browser, so put the container behind the host name you want people to open.
 
-Check the signature before you trust the image. The identity is the publish workflow on a release tag:
+Check the signature before you trust the image. The identity is the publish workflow. A release created by release-please calls that workflow from `main`, so the certificate ref is `@refs/heads/main`. Images published by dispatching the workflow on a `vX.Y.Z` tag, including `v1.0.0` and `v1.0.2`, use `@refs/tags/vX.Y.Z`.
 
 ```bash
 cosign verify \
-  --certificate-identity-regexp '^https://github.com/corporatelabs/hash/\.github/workflows/publish\.yml@refs/tags/v.+' \
+  --certificate-identity-regexp '^https://github.com/corporatelabs/hash/\.github/workflows/publish\.yml@refs/(heads/main|tags/v.+)$' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
   ghcr.io/corporatelabs/hash:latest
 ```
 
-A manual publish from `main` is signed as `@refs/heads/main` instead of a tag. The image is `linux/amd64` and `linux/arm64`. It has no extra runtime packages. SQLite is Node's built-in `node:sqlite`.
+A manual publish from `main` is also signed as `@refs/heads/main`. The image is `linux/amd64` and `linux/arm64`. It has no extra runtime packages. SQLite is Node's built-in `node:sqlite`.
 
 Build this repository instead of pulling:
 
